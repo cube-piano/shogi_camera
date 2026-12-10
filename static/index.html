@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#171a19">
+  <title>盤写 — 将棋盤をSFENに</title>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+<main>
+  <header class="top">
+    <div class="brand"><div class="mark">駒</div><div><h1>盤写 <span style="font-weight:400;color:#9da69d">/ BANUTSU</span></h1><p>写真から、編集できるSFENへ。</p></div></div>
+  </header>
+  <div class="layout">
+    <section class="panel">
+      <div class="panel-head"><h2>盤面の写真</h2><span class="step">01 / 画像を送る</span></div>
+      <input id="photo" type="file" accept="image/*" capture="environment" hidden>
+      <div class="actions"><button class="primary" id="takePhoto" type="button">写真を撮る</button></div>
+      <p class="hint"><b>撮影のコツ</b>　盤の四辺と駒台が写るように撮ってください。撮影後、自動でPCへ送って盤面を認識します。</p>
+      <div class="preview-wrap" id="previewWrap"><img id="preview" alt="補正した盤面"></div>
+      <div class="recognition" id="recognition"></div>
+    </section>
+
+    <section class="panel board-panel">
+      <div class="board-head"><div class="panel-head" style="margin:0"><h2>盤面を編集</h2></div><div class="board-tools"><button class="flip" id="flip">↻ 向きを変える</button><div class="turn"><button id="turnB" class="active">☗ 先手</button><button id="turnW">☖ 後手</button></div></div></div>
+      <div class="board-shell"><div class="board" id="board" aria-label="将棋盤"></div><div class="coord"><span>９</span><span>８</span><span>７</span><span>６</span><span>５</span><span>４</span><span>３</span><span>２</span><span>１</span></div></div>
+      <div class="board-caption"><span>マスをタップして駒を選択</span><span>☗ 先手側は下</span></div>
+      <div class="hand-area" id="hands"></div>
+      <div class="sfen"><div class="sfen-head"><label>生成されたSFEN</label><button class="copy" id="copy">コピー</button></div><output id="sfen"></output></div>
+      <div class="actions"><button class="primary" id="submitBoard" type="button" disabled>盤面を送信</button></div>
+      <div class="recognition" id="datasetStatus"></div>
+      <div class="notice"><b>学習データの送信</b>　編集後の写真と盤面をPCへ保存し、CNNの学習に使います。画像は外部へ送信されません。</div>
+    </section>
+  </div>
+</main>
+<div class="dialog-backdrop" id="pickerBackdrop"><div class="picker" role="dialog" aria-modal="true" aria-label="駒を選択"><div class="picker-head"><strong id="pickerTitle">駒を選択</strong><button id="closePicker" aria-label="閉じる">×</button></div><div id="pickerContent"></div></div></div>
+<script src="/static/js/app.js" defer></script>
+</body>
+</html>
