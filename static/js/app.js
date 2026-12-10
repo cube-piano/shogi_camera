@@ -152,7 +152,7 @@ function updateSfen() {
       if (count) hand += `${count > 1 ? count : ''}${side === 'b' ? type : type.toLowerCase()}`;
     }
   }
-  sfenEl.textContent = `${ranks} ${turn} ${hand || '-'} 1`;
+  sfenEl.textContent = `sfen ${ranks} ${turn} ${hand || '-'} 1`;
   copyButton.disabled = false;
   updateSubmitButton(0);
 }
