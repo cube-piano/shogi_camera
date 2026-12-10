@@ -102,7 +102,7 @@ def position_to_sfen(board: list[list[str | None]], hands: dict[str, dict[str, i
             count = hands[side].get(piece, 0)
             if count:
                 hand_text += f"{count if count > 1 else ''}{piece if side == 'b' else piece.lower()}"
-    return f"{'/'.join(ranks)} {turn} {hand_text or '-'} 1"
+    return f"sfen {'/'.join(ranks)} {turn} {hand_text or '-'} 1"
 
 
 def copy_to_host_clipboard(text: str) -> bool:
