@@ -22,6 +22,7 @@ BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data" / "recognition"
 CELL_DIR = DATA_DIR / "cells"
 PUBLIC_CELL_DIR = DATA_DIR / "public_cells"
+LABELED_FIG_DIR = BASE_DIR / "labeled_fig"
 MODEL_PATH = DATA_DIR / "piece_cnn.pt"
 STATUS_PATH = DATA_DIR / "training_status.json"
 LEGACY_SAMPLE_FILE = DATA_DIR / "samples.jsonl"
@@ -36,6 +37,28 @@ PIECE_LABELS = [
     "+r", "+b", "+s", "+n", "+l", "+p",
 ]
 LABEL_TO_INDEX = {label: index for index, label in enumerate(PIECE_LABELS)}
+PIECE_ENGLISH_NAMES = {
+    "K": "king", "R": "rook", "B": "bishop", "G": "gold",
+    "S": "silver", "N": "knight", "L": "lance", "P": "pawn",
+}
+
+
+def label_folder_name(label: str) -> str:
+    """Readable, stable folder name for the standalone photo-labeling tool."""
+    if not label:
+        return "empty"
+    promoted = label.startswith("+")
+    piece = label[-1].upper()
+    side = "sente" if label[-1].isupper() else "gote"
+    if promoted and piece == "R":
+        name = "dragon"
+    elif promoted and piece == "B":
+        name = "horse"
+    elif promoted:
+        name = f"promoted_{PIECE_ENGLISH_NAMES[piece]}"
+    else:
+        name = PIECE_ENGLISH_NAMES[piece]
+    return f"{side}_{name}"
 _MODEL = None
 _MODEL_MTIME = 0.0
 _TRAIN_LOCK = threading.Lock()
@@ -148,8 +171,14 @@ def _load_dataset() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     source_weights: list[float] = []
     counts = np.zeros(len(PIECE_LABELS), dtype=np.int64)
     for class_index in range(len(PIECE_LABELS)):
-        for directory, source_weight in ((CELL_DIR, 1.0), (PUBLIC_CELL_DIR, 0.35)):
-            for path in sorted((directory / f"{class_index:02d}").glob("*.jpg")):
+        label = PIECE_LABELS[class_index]
+        sources = (
+            (CELL_DIR / f"{class_index:02d}", 1.0),
+            (PUBLIC_CELL_DIR / f"{class_index:02d}", 0.35),
+            (LABELED_FIG_DIR / label_folder_name(label), 1.0),
+        )
+        for directory, source_weight in sources:
+            for path in sorted(directory.glob("*.jpg")):
                 image = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
                 if image is None:
                     continue

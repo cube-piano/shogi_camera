@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>将棋画像データ作成</title>
+    <link rel="stylesheet" href="/dataset/app.css">
+  </head>
+  <body>
+    <header>
+      <h1>将棋画像データ作成</h1>
+      <span id="progress"></span>
+    </header>
+
+    <main id="work" class="layout">
+      <section class="photo">
+        <p id="filename"></p>
+        <canvas id="photo"></canvas>
+        <p>対象マスの四隅を左上から時計回りにクリックしてください。</p>
+        <div class="actions">
+          <button id="redo" class="secondary">四隅をやり直す</button>
+          <button id="skip" class="secondary">この写真をスキップ</button>
+        </div>
+      </section>
+
+      <aside class="labels">
+        <h2>駒のラベル</h2>
+        <p>駒の種類の列を選択してください。</p>
+        <div class="grid">
+          <div></div><b>玉</b><b>飛</b><b>角</b><b>金</b><b>銀</b><b>桂</b><b>香</b><b>歩</b>
+          <b>自分</b>
+          <button data-label="self_king"></button><button data-label="self_rook"></button>
+          <button data-label="self_bishop"></button><button data-label="self_gold"></button>
+          <button data-label="self_silver"></button><button data-label="self_knight"></button>
+          <button data-label="self_lance"></button><button data-label="self_pawn"></button>
+          <b>自分<br>成駒</b>
+          <div class="blank"></div><button data-label="self_promoted_rook"></button>
+          <button data-label="self_promoted_bishop"></button><div class="blank"></div>
+          <button data-label="self_promoted_silver"></button><button data-label="self_promoted_knight"></button>
+          <button data-label="self_promoted_lance"></button><button data-label="self_promoted_pawn"></button>
+          <b>相手</b>
+          <button data-label="opponent_king"></button><button data-label="opponent_rook"></button>
+          <button data-label="opponent_bishop"></button><button data-label="opponent_gold"></button>
+          <button data-label="opponent_silver"></button><button data-label="opponent_knight"></button>
+          <button data-label="opponent_lance"></button><button data-label="opponent_pawn"></button>
+          <b>相手<br>成駒</b>
+          <div class="blank"></div><button data-label="opponent_promoted_rook"></button>
+          <button data-label="opponent_promoted_bishop"></button><div class="blank"></div>
+          <button data-label="opponent_promoted_silver"></button><button data-label="opponent_promoted_knight"></button>
+          <button data-label="opponent_promoted_lance"></button><button data-label="opponent_promoted_pawn"></button>
+        </div>
+        <button data-label="empty" class="empty">空マス</button>
+      </aside>
+    </main>
+
+    <!-- 四隅を指定したあとの整形結果確認画面 -->
+    <section id="rectify-confirm" class="confirm hidden">
+      <h2>整形結果を確認</h2>
+      <p>画像の切り取りが正しいことを確認してください。</p>
+      <img id="rectified-image" alt="四隅から整形した画像">
+      <div class="actions centered">
+        <button id="rectify-back" class="secondary">四隅を選び直す</button>
+        <button id="rectify-accept">この画像でラベルを選ぶ</button>
+      </div>
+    </section>
+
+    <!-- ラベルを選んだあとの最終確認画面 -->
+    <section id="label-confirm" class="confirm hidden">
+      <h2>ラベルを確認</h2>
+      <p id="selected-label"></p>
+      <img id="labeled-image" alt="保存する画像">
+      <div class="actions centered">
+        <button id="label-back" class="secondary">ラベルを選び直す</button>
+        <button id="save">確定して次の写真へ</button>
+      </div>
+    </section>
+
+    <p id="done" class="hidden">source_fig の写真はすべて処理済みです。</p>
+    <script src="/dataset/app.js" defer></script>
+  </body>
+</html>
