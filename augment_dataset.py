@@ -65,7 +65,7 @@ def translate_image(
 def make_translation_variants(
     image: np.ndarray, fraction: float = 0.2
 ) -> list[tuple[str, np.ndarray]]:
-    """上下左右と4方向の斜めへ、辺の半分程度ずつ移動した画像を作ります。"""
+    """上下左右と4方向の斜めへ、辺の0.2倍程度ずつ移動した画像を作ります。"""
     height, width = image.shape[:2]
     dx = max(1, round(width * fraction))
     dy = max(1, round(height * fraction))
