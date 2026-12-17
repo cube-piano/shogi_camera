@@ -88,3 +88,9 @@ python3 augment_dataset.py
   - 左右に10度，20度，30度回転させる
 - 平行移動
   - 辺の0.2倍だけ，上下左右斜めの8方向に並行移動させる
+
+## モデル学習
+
+```sh
+python train.py --epochs 30 --checkpoint-every 5
+```
