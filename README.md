@@ -91,6 +91,8 @@ python3 augment_dataset.py
 
 ## モデル学習
 
+モデルを学習します．モデルの構造は model.py に記述します．学習データは，dataset/augmented/ です．モデルは model/ に保存され，テストデータでの正答率が最も良いモデルをbest.ptとして保存します．
+
 ```sh
 python train.py --epochs 30 --checkpoint-every 5
 ```

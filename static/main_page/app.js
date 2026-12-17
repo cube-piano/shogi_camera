@@ -11,6 +11,8 @@ const labels = {
   K: '玉', R: '飛', B: '角', G: '金', S: '銀', N: '桂', L: '香', P: '歩',
   '+R': '龍', '+B': '馬', '+S': '全', '+N': '圭', '+L': '杏', '+P': 'と',
 };
+
+// 持ち駒で使える駒と盤上に配置できる駒を分けて管理します。
 const handTypes = ['R', 'B', 'G', 'S', 'N', 'L', 'P'];
 const boardTypes = ['K', ...handTypes, '+R', '+B', '+S', '+N', '+L', '+P'];
 
@@ -29,6 +31,7 @@ function pieceName(piece) {
   return labels[piece.toUpperCase()] || '?';
 }
 
+// 盤面配列から9×9の編集ボタンを描画します。
 function renderBoard() {
   boardEl.replaceChildren();
   for (let visibleRow = 0; visibleRow < 9; visibleRow += 1) {
@@ -63,6 +66,7 @@ function renderBoard() {
   updateSfen();
 }
 
+// 先手・後手の持ち駒と増減ボタンを描画します。
 function renderHands() {
   handsEl.replaceChildren();
   for (const side of ['b', 'w']) {
@@ -118,6 +122,7 @@ function changeHandCount(side, type, change) {
   renderHands();
 }
 
+// 現在の盤面・手駒・手番からSFENを作り、送信可否を更新します。
 function updateSfen() {
   const uncertain = board.flat().filter((piece) => piece === '?').length;
   const copyButton = document.getElementById('copy');
@@ -161,6 +166,7 @@ function updateSubmitButton(uncertain = board.flat().filter((piece) => piece ===
   submitBoardBtn.disabled = !currentPhoto || !boardDetected || !boardDirty || uncertain > 0 || submittingBoard;
 }
 
+// 選択したマスまたは持ち駒に合わせて駒選択ダイアログを作ります。
 function openPicker(target) {
   pickTarget = target;
   const content = document.getElementById('pickerContent');
@@ -202,6 +208,7 @@ function openPicker(target) {
   document.getElementById('pickerBackdrop').classList.add('open');
 }
 
+// 選ばれた駒を盤面または指定側の持ち駒へ反映します。
 function choosePiece(piece) {
   if (pickTarget?.type === 'board') {
     const { row, column } = pickTarget;
@@ -280,6 +287,7 @@ document.getElementById('copy').onclick = async () => {
   }
 };
 
+// 写真の向きを補正し、送信サイズを抑えたJPEGへ変換します。
 async function normalizePhoto(file) {
   let bitmap;
   if ('createImageBitmap' in window) {
@@ -311,6 +319,7 @@ async function normalizePhoto(file) {
   });
 }
 
+// 写真を認識APIへ送り、返ってきた認識結果で盤面を初期化します。
 async function sendPhoto(file) {
   takePhotoBtn.disabled = true;
   takePhotoBtn.textContent = '写真を読み込んでいます…';
@@ -390,9 +399,8 @@ submitBoardBtn.onclick = async () => {
     const clipboardMessage = result.clipboard_copied
       ? 'SFENをPCのクリップボードにコピーしました。'
       : 'PCのクリップボードにはコピーできませんでした。';
-    datasetStatusEl.textContent = `学習データを保存しました（全${result.saved_cells}マス）。${clipboardMessage}`;
+    datasetStatusEl.textContent = `写真と盤面を保存しました（全${result.saved_cells}マス）。${clipboardMessage}`;
     boardDirty = false;
-    pollTrainingStatus();
   } catch (error) {
     datasetStatusEl.textContent = `送信エラー: ${error.message}`;
     datasetStatusEl.style.color = 'var(--red)';
@@ -402,31 +410,6 @@ submitBoardBtn.onclick = async () => {
   }
 };
 
-async function pollTrainingStatus() {
-  try {
-    const response = await fetch('/api/dataset/status');
-    const status = await response.json();
-    datasetStatusEl.style.display = 'block';
-    if (status.state === 'training' || status.state === 'queued') {
-      datasetStatusEl.textContent = status.message;
-      setTimeout(pollTrainingStatus, 1800);
-    } else if (status.state === 'ready' || status.state === 'collecting') {
-      datasetStatusEl.textContent = status.message;
-    } else if (status.state === 'error') {
-      datasetStatusEl.textContent = status.message;
-      datasetStatusEl.style.color = 'var(--red)';
-    }
-  } catch {
-    datasetStatusEl.textContent = '学習状況を取得できませんでした。';
-  }
-}
-
-fetch('/api/dataset/status').then((response) => response.json()).then((status) => {
-  if (status.saved_positions || status.state !== 'ready') {
-    datasetStatusEl.style.display = 'block';
-    datasetStatusEl.textContent = status.message || '';
-  }
-}).catch(() => {});
-
+// 初回表示時に盤面と持ち駒の入力欄を準備します。
 renderBoard();
 renderHands();

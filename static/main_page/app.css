@@ -1,3 +1,4 @@
+/* 画面全体の色と共通の文字色を定義します。 */
 :root {
   color-scheme:dark;
   --bg:#171a19;
@@ -11,7 +12,7 @@
   --red:#ef9b88
 }
 
-    * {
+* {
   box-sizing:border-box
 }
 body {
@@ -22,7 +23,7 @@ body {
   min-height:100vh
 }
 
-    main {
+main {
   width:min(1120px,100%);
   margin:auto;
   padding:24px clamp(14px,3vw,34px) 48px
@@ -60,7 +61,8 @@ body {
   color:var(--muted);
   font-size:12px
 }
-    .layout {
+/* 写真と盤面をPCでは横並び、スマートフォンでは縦並びにします。 */
+.layout {
   display:grid;
   grid-template-columns:minmax(300px,1fr) minmax(320px,.92fr);
   gap:20px;
@@ -183,7 +185,7 @@ body {
   color:var(--accent)
 }
 
-    .board-head {
+.board-head {
   display:flex;
   align-items:center;
   justify-content:space-between;
@@ -208,6 +210,7 @@ body {
   background:#394333;
   color:var(--accent)
 }
+/* 将棋盤と木目風の外枠を描画します。 */
 .board-shell {
   padding:10px;
   background:linear-gradient(140deg,#e1bd7d,#c9944e);
@@ -274,6 +277,7 @@ body {
   font-size:11px;
   margin-top:10px
 }
+/* 先手・後手それぞれの持ち駒を表示します。 */
 .hand-area {
   display:grid;
   grid-template-columns:1fr 1fr;
@@ -346,7 +350,8 @@ body {
   cursor:pointer
 }
 
-    .sfen {
+/* 生成したSFENとコピー操作をまとめます。 */
+.sfen {
   margin-top:16px
 }
 .sfen-head {
@@ -391,6 +396,7 @@ output {
 .notice b {
   color:#e5d7b0
 }
+/* 駒選択中は背景を暗くしてダイアログを前面に出します。 */
 .dialog-backdrop {
   position:fixed;
   inset:0;
@@ -464,7 +470,7 @@ output {
   font:12px system-ui,sans-serif
 }
 
-    .board-tools {
+.board-tools {
   display:flex;
   align-items:center;
   gap:8px
@@ -480,7 +486,7 @@ output {
   cursor:pointer
 }
 
-    @media(max-width:760px) {
+@media(max-width:760px) {
   main {
     padding-top:16px
   }
@@ -514,7 +520,7 @@ output {
   
 }
 
-    .square.uncertain {
+.square.uncertain {
   background:#f4d577;
   color:#532e10
 }

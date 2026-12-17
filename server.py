@@ -13,18 +13,20 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import torch
 import uvicorn
 import segno
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from recognition import PIECE_LABELS, predict_board, save_position_cells, train_model, training_status
+from recognition import PIECE_LABELS, save_position_cells
+from model import INPUT_SIZE, PIECE_LABELS as BEST_MODEL_LABELS, ShogiPieceCNN
 from vision import center_fallback, find_board_corners, rectify_board
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
-INDEX_HTML = STATIC_DIR / "index.html"
+INDEX_HTML = STATIC_DIR / "main_page" / "index.html"
 DATA_DIR = BASE_DIR / "data" / "recognition"
 PHOTO_DIR = DATA_DIR / "photos"
 ANNOTATION_FILE = DATA_DIR / "annotations.jsonl"
@@ -32,6 +34,13 @@ MAX_IMAGE_BYTES = 20 * 1024 * 1024
 ANNOTATION_LOCK = threading.Lock()
 HAND_TYPES = {"R", "B", "G", "S", "N", "L", "P"}
 HAND_ORDER = ("R", "B", "G", "S", "N", "L", "P")
+BEST_MODEL_PATH = BASE_DIR / "model" / "best.pt"
+_BEST_MODEL = None
+_BEST_MODEL_MTIME = 0.0
+MODEL_PIECE_CODES = {
+    "king": "K", "rook": "R", "bishop": "B", "gold": "G",
+    "silver": "S", "knight": "N", "lance": "L", "pawn": "P",
+}
 
 app = FastAPI(title="将棋盤カメラ")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -141,6 +150,75 @@ async def index() -> FileResponse:
     return FileResponse(INDEX_HTML, media_type="text/html; charset=utf-8")
 
 
+def load_best_model():
+    """model/best.ptを読み込み、更新時にはキャッシュを差し替えます。"""
+    global _BEST_MODEL, _BEST_MODEL_MTIME
+    if not BEST_MODEL_PATH.is_file():
+        return None
+    modified = BEST_MODEL_PATH.stat().st_mtime
+    if _BEST_MODEL is not None and modified == _BEST_MODEL_MTIME:
+        return _BEST_MODEL
+    checkpoint = torch.load(BEST_MODEL_PATH, map_location="cpu", weights_only=True)
+    if checkpoint.get("labels") != BEST_MODEL_LABELS:
+        raise RuntimeError("best.ptのラベル順がmodel.pyと一致しません")
+    model = ShogiPieceCNN()
+    model.load_state_dict(checkpoint["state_dict"])
+    model.eval()
+    _BEST_MODEL, _BEST_MODEL_MTIME = model, modified
+    return model
+
+
+def predict_board_with_best_model(board_image: np.ndarray) -> list[dict[str, object]]:
+    """128角CNNで各マスを推論し、既存画面用のSFEN駒記号に変換します。"""
+    model = load_best_model()
+    if model is None:
+        raise HTTPException(
+            status_code=503,
+            detail="model/best.pt がありません。先に train.py で学習してください。",
+        )
+
+    height, width = board_image.shape[:2]
+    cell_width, cell_height = width / 9, height / 9
+    images = []
+    for row in range(9):
+        for column in range(9):
+            # 罫線を避けるため、各マスの外周を少し除いてCNNへ渡します。
+            x1 = int(column * cell_width + cell_width * 0.08)
+            x2 = int((column + 1) * cell_width - cell_width * 0.08)
+            y1 = int(row * cell_height + cell_height * 0.08)
+            y2 = int((row + 1) * cell_height - cell_height * 0.08)
+            cell = board_image[y1:y2, x1:x2]
+            gray = cv2.cvtColor(cell, cv2.COLOR_BGR2GRAY)
+            gray = cv2.resize(gray, (INPUT_SIZE, INPUT_SIZE), interpolation=cv2.INTER_AREA)
+            images.append(gray)
+
+    batch = torch.from_numpy(np.stack(images)[:, None].astype(np.float32) / 255.0)
+    with torch.inference_mode():
+        probabilities = torch.softmax(model(batch), dim=1).cpu().numpy()
+
+    results = []
+    for probability in probabilities:
+        index = int(np.argmax(probability))
+        confidence = float(probability[index])
+        label = BEST_MODEL_LABELS[index]
+        if label == "empty":
+            piece = ""
+        else:
+            side, *parts = label.split("_")
+            name = "_".join(parts)
+            promoted = name.startswith("promoted_")
+            english_piece = name.removeprefix("promoted_")
+            code = MODEL_PIECE_CODES[english_piece]
+            piece = ("+" if promoted else "") + (code if side == "self" else code.lower())
+        results.append({
+            "piece": piece if confidence >= 0.72 else None,
+            "suggestion": piece,
+            "confidence": round(confidence, 4),
+            "occupied": label != "empty",
+        })
+    return results
+
+
 @app.get("/api/info")
 async def info(request: Request) -> dict[str, str]:
     lan_ip = get_lan_ip()
@@ -166,12 +244,16 @@ async def recognize(request: Request) -> dict[str, object]:
         "grid_score": round(float(grid_score), 3),
         "width": int(image.shape[1]),
         "height": int(image.shape[0]),
-        "cells": predict_board(board),
+        "cells": predict_board_with_best_model(board),
     }
 
 
 @app.post("/api/dataset")
-async def submit_dataset(request: Request, background_tasks: BackgroundTasks) -> dict[str, object]:
+async def submit_dataset(request: Request) -> dict[str, object]:
+    """確認済み盤面と写真を保存し、SFENをホストへコピーします。
+
+    このリクエストからモデル学習処理は呼び出しません。
+    """
     form = await request.form()
     upload = form.get("image")
     if upload is None or not hasattr(upload, "read"):
@@ -234,25 +316,13 @@ async def submit_dataset(request: Request, background_tasks: BackgroundTasks) ->
 
     sfen = position_to_sfen(board_labels, hands, turn)
     clipboard_copied = copy_to_host_clipboard(sfen)
-    background_tasks.add_task(train_model)
     return {
         "saved": True,
         "dataset_id": sample_id,
         "saved_cells": cell_count,
-        "training": "queued",
         "sfen": sfen,
         "clipboard_copied": clipboard_copied,
     }
-
-
-@app.get("/api/dataset/status")
-async def dataset_status() -> dict[str, object]:
-    status = training_status()
-    status["saved_positions"] = (
-        sum(1 for line in ANNOTATION_FILE.open(encoding="utf-8") if line.strip())
-        if ANNOTATION_FILE.exists() else 0
-    )
-    return status
 
 
 if __name__ == "__main__":
