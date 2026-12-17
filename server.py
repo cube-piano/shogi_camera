@@ -65,7 +65,8 @@ def detect_and_rectify(image: np.ndarray) -> tuple[np.ndarray, bool, float]:
 
 
 def encode_jpeg(image: np.ndarray, quality: int = 88) -> str:
-    ok, encoded = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, quality])
+    ok, encoded = cv2.imencode(
+        ".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, quality])
     if not ok:
         raise HTTPException(status_code=500, detail="盤面画像を作成できませんでした")
     return base64.b64encode(encoded.tobytes()).decode("ascii")
@@ -146,8 +147,13 @@ async def show_connection_qr() -> None:
 @app.get("/")
 async def index() -> FileResponse:
     if not INDEX_HTML.exists():
-        raise HTTPException(status_code=500, detail="static/index.html が見つかりません")
-    return FileResponse(INDEX_HTML, media_type="text/html; charset=utf-8")
+        raise HTTPException(
+            status_code=500, detail="static/index.html が見つかりません")
+    return FileResponse(
+        INDEX_HTML,
+        media_type="text/html; charset=utf-8",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 def load_best_model():
@@ -158,7 +164,8 @@ def load_best_model():
     modified = BEST_MODEL_PATH.stat().st_mtime
     if _BEST_MODEL is not None and modified == _BEST_MODEL_MTIME:
         return _BEST_MODEL
-    checkpoint = torch.load(BEST_MODEL_PATH, map_location="cpu", weights_only=True)
+    checkpoint = torch.load(
+        BEST_MODEL_PATH, map_location="cpu", weights_only=True)
     if checkpoint.get("labels") != BEST_MODEL_LABELS:
         raise RuntimeError("best.ptのラベル順がmodel.pyと一致しません")
     model = ShogiPieceCNN()
@@ -189,10 +196,12 @@ def predict_board_with_best_model(board_image: np.ndarray) -> list[dict[str, obj
             y2 = int((row + 1) * cell_height - cell_height * 0.08)
             cell = board_image[y1:y2, x1:x2]
             gray = cv2.cvtColor(cell, cv2.COLOR_BGR2GRAY)
-            gray = cv2.resize(gray, (INPUT_SIZE, INPUT_SIZE), interpolation=cv2.INTER_AREA)
+            gray = cv2.resize(gray, (INPUT_SIZE, INPUT_SIZE),
+                              interpolation=cv2.INTER_AREA)
             images.append(gray)
 
-    batch = torch.from_numpy(np.stack(images)[:, None].astype(np.float32) / 255.0)
+    batch = torch.from_numpy(
+        np.stack(images)[:, None].astype(np.float32) / 255.0)
     with torch.inference_mode():
         probabilities = torch.softmax(model(batch), dim=1).cpu().numpy()
 
@@ -209,7 +218,8 @@ def predict_board_with_best_model(board_image: np.ndarray) -> list[dict[str, obj
             promoted = name.startswith("promoted_")
             english_piece = name.removeprefix("promoted_")
             code = MODEL_PIECE_CODES[english_piece]
-            piece = ("+" if promoted else "") + (code if side == "self" else code.lower())
+            piece = ("+" if promoted else "") + \
+                (code if side == "self" else code.lower())
         results.append({
             "piece": piece if confidence >= 0.72 else None,
             "suggestion": piece,
@@ -229,7 +239,8 @@ async def info(request: Request) -> dict[str, str]:
 @app.get("/api/qr.svg")
 async def connection_qr(request: Request) -> Response:
     address = connection_url(request.url.port or 8000)
-    svg = segno.make(address).svg_inline(scale=5, border=4, dark="#172019", light="#ffffff")
+    svg = segno.make(address).svg_inline(
+        scale=5, border=4, dark="#172019", light="#ffffff")
     return Response(svg, media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
 
 
@@ -264,7 +275,8 @@ async def submit_dataset(request: Request) -> dict[str, object]:
         hands = json.loads(str(form.get("hands", "{}")))
         turn = str(form.get("turn", ""))
     except json.JSONDecodeError as error:
-        raise HTTPException(status_code=400, detail="盤面データの形式が正しくありません") from error
+        raise HTTPException(
+            status_code=400, detail="盤面データの形式が正しくありません") from error
 
     if (not isinstance(board_labels, list) or len(board_labels) != 9 or
             any(not isinstance(rank, list) or len(rank) != 9 for rank in board_labels)):
@@ -300,7 +312,8 @@ async def submit_dataset(request: Request) -> dict[str, object]:
         cell_count = save_position_cells(rectified, board_labels, sample_id)
     except (OSError, ValueError) as error:
         photo_path.unlink(missing_ok=True)
-        raise HTTPException(status_code=500, detail="学習用のマス画像を保存できませんでした") from error
+        raise HTTPException(
+            status_code=500, detail="学習用のマス画像を保存できませんでした") from error
 
     annotation = {
         "id": sample_id,
