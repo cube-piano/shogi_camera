@@ -2,5 +2,7 @@
 __pycache__/
 .DS_Store
 .vscode
-data/recognition/
+# dataset/augmented/*
+# dataset/processed_source_fig/*
+# dataset/source_fig/*
 dataset/
