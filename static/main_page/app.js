@@ -83,7 +83,7 @@ function renderHands() {
 }
 
 function renderHandSide(side, container) {
-    //   container.replaceChildren();
+    container.replaceChildren();
     const box = document.createElement('section');
     box.className = 'hand';
 
