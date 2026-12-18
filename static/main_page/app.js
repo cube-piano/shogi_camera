@@ -1,415 +1,385 @@
-const boardEl = document.getElementById('board');
-const handsEl = document.getElementById('hands');
-const sfenEl = document.getElementById('sfen');
-const photoEl = document.getElementById('photo');
-const takePhotoBtn = document.getElementById('takePhoto');
-const submitBoardBtn = document.getElementById('submitBoard');
-const recognitionEl = document.getElementById('recognition');
-const datasetStatusEl = document.getElementById('datasetStatus');
+// HTML要素を一度だけ取得して、画面操作から使います。
+const $ = (selector) => document.querySelector(selector);
+const boardElement = $('#board');
+const photoInput = $('#photo');
+const photoButton = $('#takePhoto');
+const preview = $('#preview');
+const previewWrap = $('#previewWrap');
+const recognitionMessage = $('#recognition');
+const datasetMessage = $('#datasetStatus');
+const submitButton = $('#submitBoard');
+const sfenOutput = $('#sfen');
+const pickerBackdrop = $('#pickerBackdrop');
+const pickerContent = $('#pickerContent');
 
-const labels = {
-  K: '玉', R: '飛', B: '角', G: '金', S: '銀', N: '桂', L: '香', P: '歩',
-  '+R': '龍', '+B': '馬', '+S': '全', '+N': '圭', '+L': '杏', '+P': 'と',
+// SFENの駒記号に対応する表示名です。
+const pieceNames = {
+    K: '玉', R: '飛', B: '角', G: '金', S: '銀', N: '桂', L: '香', P: '歩',
+    '+R': '龍', '+B': '馬', '+S': '全', '+N': '圭', '+L': '杏', '+P': 'と',
 };
-
-// 持ち駒で使える駒と盤上に配置できる駒を分けて管理します。
 const handTypes = ['R', 'B', 'G', 'S', 'N', 'L', 'P'];
 const boardTypes = ['K', ...handTypes, '+R', '+B', '+S', '+N', '+L', '+P'];
 
-let board = Array.from({ length: 9 }, () => Array(9).fill(null));
+// boardは先手側から見た9行×9列、handsのb/wは先手/後手です。
+let board = emptyBoard();
 let hands = { b: {}, w: {} };
 let turn = 'b';
-let pickTarget = null;
-let flipped = false;
 let currentPhoto = null;
-let submittingBoard = false;
-let boardDirty = false;
 let boardDetected = false;
+let boardEdited = false;
+let submitting = false;
+let pickerTarget = null;
+
+function emptyBoard() {
+    return Array.from({ length: 9 }, () => Array(9).fill(null));
+}
+
+function sideName(side) {
+    return side === 'b' ? '下側' : '上側';
+}
 
 function pieceName(piece) {
-  if (!piece || piece === '?') return piece || '';
-  return labels[piece.toUpperCase()] || '?';
+    return pieceNames[piece.toUpperCase()] || '？';
 }
 
-// 盤面配列から9×9の編集ボタンを描画します。
+// 盤面の81マスを作り、クリックしたマスの駒選択を開きます。
 function renderBoard() {
-  boardEl.replaceChildren();
-  for (let visibleRow = 0; visibleRow < 9; visibleRow += 1) {
-    for (let visibleColumn = 0; visibleColumn < 9; visibleColumn += 1) {
-      const row = flipped ? 8 - visibleRow : visibleRow;
-      const column = flipped ? 8 - visibleColumn : visibleColumn;
-      const value = board[row][column];
-      const button = document.createElement('button');
-      button.className = `square${value ? '' : ' empty'}${value === '?' ? ' uncertain' : ''}`;
-      button.setAttribute('aria-label', `${row + 1}段 ${9 - column}筋 ${value ? pieceName(value) : '空き'}`);
-      if (value) {
-        const span = document.createElement('span');
-        span.className = 'piece';
-        span.textContent = pieceName(value);
-        if (value.startsWith('+')) {
-          const mark = document.createElement('span');
-          mark.className = 'promoted';
-          mark.textContent = '+';
-          button.append(mark);
+    boardElement.replaceChildren();
+    board.forEach((rank, row) => rank.forEach((piece, column) => {
+        const square = document.createElement('button');
+        square.type = 'button';
+        square.className = `square${piece ? '' : ' empty'}${piece === '?' ? ' uncertain' : ''}`;
+        square.setAttribute('aria-label', `${row + 1}段 ${9 - column}筋 ${piece ? pieceName(piece) : '空き'}`);
+
+        if (!piece) {
+            square.textContent = '·';
+        } else if (piece !== '?') {
+            if (piece.startsWith('+')) {
+                const promotion = document.createElement('span');
+                promotion.className = 'promoted';
+                promotion.textContent = '+';
+                square.append(promotion);
+            }
+            const text = document.createElement('span');
+            text.className = 'piece';
+            text.textContent = pieceName(piece);
+            square.append(text);
+            // 後手の駒は盤上で上下を反転して表示します。
+            if (piece === piece.toLowerCase()) square.style.transform = 'rotate(180deg)';
+        } else {
+            square.textContent = '?';
         }
-        button.append(span);
-      } else {
-        button.textContent = '·';
-      }
-      if (flipped !== Boolean(value && value !== '?' && value === value.toLowerCase())) {
-        button.style.transform = 'rotate(180deg)';
-      }
-      button.addEventListener('click', () => openPicker({ type: 'board', row, column }));
-      boardEl.append(button);
-    }
-  }
-  updateSfen();
+
+        square.addEventListener('click', () => openPicker({ type: 'board', row, column }));
+        boardElement.append(square);
+    }));
+    updateSfen();
 }
 
-// 先手・後手の持ち駒と増減ボタンを描画します。
+// 持ち駒を上下それぞれの欄へ描画します。下側は先手、上側は後手です。
 function renderHands() {
-  handsEl.replaceChildren();
-  for (const side of ['b', 'w']) {
-    const box = document.createElement('div');
+    renderHandSide('w', $('#hands-top'));
+    renderHandSide('b', $('#hands-bottom'));
+}
+
+function renderHandSide(side, container) {
+    //   container.replaceChildren();
+    const box = document.createElement('section');
     box.className = 'hand';
+
     const title = document.createElement('div');
     title.className = 'hand-title';
-    title.textContent = side === 'b' ? '☗ 先手の持ち駒' : '☖ 後手の持ち駒';
+    title.textContent = `${side === 'b' ? '☗' : '☖'} ${sideName(side)}の持ち駒`;
     box.append(title);
 
     const row = document.createElement('div');
     row.className = 'hand-row';
-    for (const type of handTypes) {
-      const count = hands[side][type] || 0;
-      if (!count) continue;
-      const item = document.createElement('span');
-      item.className = 'hand-piece';
-      const name = document.createElement('span');
-      name.textContent = labels[type];
-      const countLabel = document.createElement('span');
-      countLabel.className = 'count';
-      countLabel.textContent = count;
-      const plus = document.createElement('button');
-      plus.type = 'button';
-      plus.textContent = '+';
-      plus.setAttribute('aria-label', `${labels[type]}を増やす`);
-      plus.onclick = () => changeHandCount(side, type, 1);
-      const minus = document.createElement('button');
-      minus.type = 'button';
-      minus.textContent = '−';
-      minus.setAttribute('aria-label', `${labels[type]}を減らす`);
-      minus.onclick = () => changeHandCount(side, type, -1);
-      item.append(name, countLabel, plus, minus);
-      row.append(item);
-    }
+    handTypes.forEach((type) => {
+        const count = hands[side][type] || 0;
+        if (!count) return;
+
+        const item = document.createElement('div');
+        item.className = 'hand-piece';
+        const name = document.createElement('span');
+        name.textContent = pieceNames[type];
+        const amount = document.createElement('span');
+        amount.className = 'count';
+        amount.textContent = String(count);
+        const add = handCountButton('+', `${pieceNames[type]}を増やす`, () => changeHand(side, type, 1));
+        const remove = handCountButton('−', `${pieceNames[type]}を減らす`, () => changeHand(side, type, -1));
+        item.append(name, amount, add, remove);
+        row.append(item);
+    });
     box.append(row);
 
-    const add = document.createElement('button');
-    add.className = 'hand-add';
-    add.textContent = '＋ 持ち駒を追加';
-    add.onclick = () => openPicker({ type: 'hand', side });
-    box.append(add);
-    handsEl.append(box);
-  }
-  updateSfen();
+    const addPiece = document.createElement('button');
+    addPiece.type = 'button';
+    addPiece.className = 'hand-add';
+    addPiece.textContent = '＋ 持ち駒を追加';
+    addPiece.addEventListener('click', () => openPicker({ type: 'hand', side }));
+    box.append(addPiece);
+    container.append(box);
 }
 
-function changeHandCount(side, type, change) {
-  const next = (hands[side][type] || 0) + change;
-  if (next <= 0) delete hands[side][type];
-  else hands[side][type] = next;
-  boardDirty = true;
-  renderHands();
+function handCountButton(text, label, action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = text;
+    button.setAttribute('aria-label', label);
+    button.addEventListener('click', action);
+    return button;
 }
 
-// 現在の盤面・手駒・手番からSFENを作り、送信可否を更新します。
+function changeHand(side, type, delta) {
+    const count = (hands[side][type] || 0) + delta;
+    if (count > 0) hands[side][type] = count;
+    else delete hands[side][type];
+    markBoardEdited();
+    renderHands();
+}
+
+// SFENを更新し、未確定マスや写真の状態に応じて送信ボタンを制御します。
 function updateSfen() {
-  const uncertain = board.flat().filter((piece) => piece === '?').length;
-  const copyButton = document.getElementById('copy');
-  if (uncertain) {
-    sfenEl.textContent = `未確定のマスが ${uncertain} 個あります。盤面を確認してください。`;
-    copyButton.disabled = true;
-    updateSubmitButton(uncertain);
-    return;
-  }
-  const ranks = board.map((rank) => {
-    let result = '';
-    let empty = 0;
-    for (const piece of rank) {
-      if (!piece) {
-        empty += 1;
-        continue;
-      }
-      if (empty) {
-        result += empty;
-        empty = 0;
-      }
-      result += piece;
+    const unknownCount = board.flat().filter((piece) => piece === '?').length;
+    if (unknownCount) {
+        sfenOutput.textContent = `未確定のマスが${unknownCount}個あります。盤面を確認してください。`;
+        updateSubmitButton(unknownCount);
+        return;
     }
-    if (empty) result += empty;
-    return result;
-  }).join('/');
 
-  let hand = '';
-  for (const side of ['b', 'w']) {
-    for (const type of handTypes) {
-      const count = hands[side][type] || 0;
-      if (count) hand += `${count > 1 ? count : ''}${side === 'b' ? type : type.toLowerCase()}`;
-    }
-  }
-  sfenEl.textContent = `sfen ${ranks} ${turn} ${hand || '-'} 1`;
-  copyButton.disabled = false;
-  updateSubmitButton(0);
-}
+    const ranks = board.map((rank) => {
+        let output = '';
+        let emptyCount = 0;
+        rank.forEach((piece) => {
+            if (!piece) {
+                emptyCount += 1;
+                return;
+            }
+            if (emptyCount) output += String(emptyCount);
+            emptyCount = 0;
+            output += piece;
+        });
+        if (emptyCount) output += String(emptyCount);
+        return output;
+    }).join('/');
 
-function updateSubmitButton(uncertain = board.flat().filter((piece) => piece === '?').length) {
-  submitBoardBtn.disabled = !currentPhoto || !boardDetected || !boardDirty || uncertain > 0 || submittingBoard;
-}
-
-// 選択したマスまたは持ち駒に合わせて駒選択ダイアログを作ります。
-function openPicker(target) {
-  pickTarget = target;
-  const content = document.getElementById('pickerContent');
-  content.replaceChildren();
-  document.getElementById('pickerTitle').textContent = target.type === 'hand'
-    ? (target.side === 'b' ? '☗ 先手の持ち駒を追加' : '☖ 後手の持ち駒を追加')
-    : '駒を選択';
-
-  if (target.type === 'board') {
-    const empty = document.createElement('button');
-    empty.className = 'pick empty-pick';
-    empty.textContent = '空きにする';
-    empty.onclick = () => choosePiece(null);
-    content.append(empty);
-  }
-
-  const sides = target.type === 'hand' ? [target.side] : ['b', 'w'];
-  for (const side of sides) {
-    const group = document.createElement('div');
-    group.className = 'picker-group';
-    const caption = document.createElement('div');
-    caption.className = 'picker-label';
-    caption.textContent = side === 'b' ? '☗ 先手の駒' : '☖ 後手の駒';
-    group.append(caption);
-
-    const grid = document.createElement('div');
-    grid.className = 'picker-grid';
-    const choices = target.type === 'hand' ? handTypes : boardTypes;
-    for (const base of choices) {
-      const button = document.createElement('button');
-      button.className = 'pick';
-      button.innerHTML = `${pieceName(base)}<small>${base}</small>`;
-      button.onclick = () => choosePiece(side === 'b' ? base : base.toLowerCase());
-      grid.append(button);
-    }
-    group.append(grid);
-    content.append(group);
-  }
-  document.getElementById('pickerBackdrop').classList.add('open');
-}
-
-// 選ばれた駒を盤面または指定側の持ち駒へ反映します。
-function choosePiece(piece) {
-  if (pickTarget?.type === 'board') {
-    const { row, column } = pickTarget;
-    board[row][column] = piece;
-    boardDirty = true;
-  } else if (pickTarget?.type === 'hand' && piece) {
-    const base = piece.replace('+', '').toUpperCase();
-    hands[pickTarget.side][base] = (hands[pickTarget.side][base] || 0) + 1;
-    boardDirty = true;
-  }
-  document.getElementById('pickerBackdrop').classList.remove('open');
-  renderBoard();
-  renderHands();
-}
-
-document.getElementById('closePicker').onclick = () => {
-  document.getElementById('pickerBackdrop').classList.remove('open');
-};
-document.getElementById('pickerBackdrop').addEventListener('click', (event) => {
-  if (event.target.id === 'pickerBackdrop') event.currentTarget.classList.remove('open');
-});
-
-document.getElementById('turnB').onclick = () => setTurn('b');
-document.getElementById('turnW').onclick = () => setTurn('w');
-function setTurn(side) {
-  turn = side;
-  boardDirty = true;
-  document.getElementById('turnB').classList.toggle('active', side === 'b');
-  document.getElementById('turnW').classList.toggle('active', side === 'w');
-  updateSfen();
-}
-
-document.getElementById('flip').onclick = () => {
-  flipped = !flipped;
-  renderBoard();
-};
-
-function legacyClipboardCopy(text) {
-  const field = document.createElement('textarea');
-  field.value = text;
-  field.setAttribute('readonly', '');
-  field.style.position = 'fixed';
-  field.style.left = '-10000px';
-  field.style.top = '0';
-  document.body.append(field);
-  field.focus();
-  field.select();
-  field.setSelectionRange(0, field.value.length);
-  let copied = false;
-  try {
-    copied = document.execCommand('copy');
-  } catch {
-    copied = false;
-  }
-  field.remove();
-  return copied;
-}
-
-function showCopyResult(copied) {
-  const button = document.getElementById('copy');
-  button.textContent = copied ? 'コピーしました' : 'コピーできません';
-  setTimeout(() => { button.textContent = 'コピー'; }, 1600);
-}
-
-document.getElementById('copy').onclick = async () => {
-  const text = sfenEl.textContent;
-  if (!window.isSecureContext || !navigator.clipboard?.writeText) {
-    showCopyResult(legacyClipboardCopy(text));
-    return;
-  }
-  try {
-    await navigator.clipboard.writeText(text);
-    showCopyResult(true);
-  } catch {
-    showCopyResult(legacyClipboardCopy(text));
-  }
-};
-
-// 写真の向きを補正し、送信サイズを抑えたJPEGへ変換します。
-async function normalizePhoto(file) {
-  let bitmap;
-  if ('createImageBitmap' in window) {
-    try {
-      bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-    } catch {
-      bitmap = null;
-    }
-  }
-  if (!bitmap) {
-    bitmap = await new Promise((resolve, reject) => {
-      const image = new Image();
-      image.onload = () => {
-        URL.revokeObjectURL(image.src);
-        resolve(image);
-      };
-      image.onerror = reject;
-      image.src = URL.createObjectURL(file);
-    });
-  }
-  const scale = Math.min(1, 2400 / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  if (typeof bitmap.close === 'function') bitmap.close();
-  return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('写真を変換できませんでした')), 'image/jpeg', 0.9);
-  });
-}
-
-// 写真を認識APIへ送り、返ってきた認識結果で盤面を初期化します。
-async function sendPhoto(file) {
-  takePhotoBtn.disabled = true;
-  takePhotoBtn.textContent = '写真を読み込んでいます…';
-  recognitionEl.style.display = 'block';
-  recognitionEl.style.color = 'var(--accent)';
-  recognitionEl.textContent = '写真の向きを整えて、PCへ送信しています。';
-  submitBoardBtn.disabled = true;
-  boardDirty = false;
-  boardDetected = false;
-  datasetStatusEl.textContent = '';
-  datasetStatusEl.style.display = 'none';
-
-  try {
-    currentPhoto = await normalizePhoto(file);
-    const response = await fetch('/api/recognize', {
-      method: 'POST',
-      headers: { 'Content-Type': 'image/jpeg' },
-      body: currentPhoto,
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.detail || '画像を読み込めません');
-
-    boardDetected = data.detected;
-    const preview = document.getElementById('preview');
-    preview.src = data.preview;
-    document.getElementById('previewWrap').style.display = 'block';
-    board = Array.from({ length: 9 }, (_, row) => Array.from({ length: 9 }, (_, column) => {
-      const cell = data.cells[row * 9 + column];
-      return cell.piece || (cell.occupied ? '?' : null);
+    let handText = '';
+    ['b', 'w'].forEach((side) => handTypes.forEach((type) => {
+        const count = hands[side][type] || 0;
+        if (count) handText += `${count > 1 ? count : ''}${side === 'b' ? type : type.toLowerCase()}`;
     }));
-    boardDirty = true;
-    renderBoard();
-
-    const pending = board.flat().filter((piece) => piece === '?').length;
-    const geometry = data.detected
-      ? `盤の格子を見つけました（スコア ${data.grid_score}）。`
-      : '盤の格子を十分に検出できませんでした。撮影し直してください。';
-    recognitionEl.textContent = `${geometry} 要確認 ${pending} マス。`;
-    recognitionEl.style.color = data.detected ? 'var(--accent)' : 'var(--red)';
-    updateSubmitButton(pending);
-  } catch (error) {
-    currentPhoto = null;
-    recognitionEl.textContent = `写真の読み込みに失敗しました: ${error.message}`;
-    recognitionEl.style.color = 'var(--red)';
-    updateSubmitButton();
-  } finally {
-    takePhotoBtn.disabled = false;
-    takePhotoBtn.textContent = '写真を撮る';
-  }
+    sfenOutput.textContent = `sfen ${ranks} ${turn} ${handText || '-'} 1`;
+    updateSubmitButton(0);
 }
 
-takePhotoBtn.onclick = () => {
-  photoEl.value = '';
-  photoEl.click();
-};
-photoEl.addEventListener('change', () => {
-  const file = photoEl.files[0];
-  if (file) void sendPhoto(file);
+function updateSubmitButton(unknownCount = board.flat().filter((piece) => piece === '?').length) {
+    submitButton.disabled = !currentPhoto || !boardDetected || !boardEdited || unknownCount > 0 || submitting;
+}
+
+function markBoardEdited() {
+    boardEdited = true;
+    updateSfen();
+}
+
+// 盤上用または持ち駒用の駒選択ボタンを必要な種類だけ作ります。
+function openPicker(target) {
+    pickerTarget = target;
+    pickerContent.replaceChildren();
+    $('#pickerTitle').textContent = target.type === 'hand'
+        ? `${sideName(target.side)}の持ち駒を追加`
+        : '駒を選択';
+
+    if (target.type === 'board') {
+        const empty = document.createElement('button');
+        empty.type = 'button';
+        empty.className = 'pick empty-pick';
+        empty.textContent = '空きにする';
+        empty.addEventListener('click', () => selectPiece(null));
+        pickerContent.append(empty);
+    }
+
+    const sides = target.type === 'hand' ? [target.side] : ['b', 'w'];
+    sides.forEach((side) => {
+        const group = document.createElement('section');
+        group.className = 'picker-group';
+        const heading = document.createElement('div');
+        heading.className = 'picker-label';
+        heading.textContent = `${side === 'b' ? '☗' : '☖'} ${sideName(side)}の駒`;
+        const choices = document.createElement('div');
+        choices.className = 'picker-grid';
+        (target.type === 'hand' ? handTypes : boardTypes).forEach((type) => {
+            const piece = side === 'b' ? type : type.toLowerCase();
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'pick';
+            button.textContent = `${pieceName(type)} ${type}`;
+            button.addEventListener('click', () => selectPiece(piece));
+            choices.append(button);
+        });
+        group.append(heading, choices);
+        pickerContent.append(group);
+    });
+    pickerBackdrop.classList.add('open');
+}
+
+// 選択した駒を盤面か持ち駒へ反映します。
+function selectPiece(piece) {
+    if (pickerTarget.type === 'board') {
+        board[pickerTarget.row][pickerTarget.column] = piece;
+        markBoardEdited();
+    } else if (piece) {
+        const type = piece.replace('+', '').toUpperCase();
+        hands[pickerTarget.side][type] = (hands[pickerTarget.side][type] || 0) + 1;
+        markBoardEdited();
+    }
+    pickerBackdrop.classList.remove('open');
+    renderBoard();
+    renderHands();
+}
+
+// 手番と選択ダイアログの操作を登録します。
+$('#closePicker').addEventListener('click', () => pickerBackdrop.classList.remove('open'));
+pickerBackdrop.addEventListener('click', (event) => {
+    if (event.target === pickerBackdrop) pickerBackdrop.classList.remove('open');
+});
+$('#turnB').addEventListener('click', () => setTurn('b'));
+$('#turnW').addEventListener('click', () => setTurn('w'));
+
+function setTurn(side) {
+    turn = side;
+    markBoardEdited();
+    $('#turnB').classList.toggle('active', side === 'b');
+    $('#turnW').classList.toggle('active', side === 'w');
+}
+
+// スマートフォンの画像向きを適用し、転送しやすいJPEGへ縮小します。
+async function preparePhoto(file) {
+    let image;
+    if (window.createImageBitmap) {
+        try {
+            image = await createImageBitmap(file, { imageOrientation: 'from-image' });
+        } catch {
+            image = null;
+        }
+    }
+    if (!image) {
+        image = await new Promise((resolve, reject) => {
+            const element = new Image();
+            const url = URL.createObjectURL(file);
+            element.onload = () => {
+                URL.revokeObjectURL(url);
+                resolve(element);
+            };
+            element.onerror = reject;
+            element.src = url;
+        });
+    }
+
+    const scale = Math.min(1, 2400 / Math.max(image.width, image.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(image.width * scale);
+    canvas.height = Math.round(image.height * scale);
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+    if (typeof image.close === 'function') image.close();
+    return new Promise((resolve, reject) => {
+        canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('写真を変換できませんでした')), 'image/jpeg', 0.9);
+    });
+}
+
+// 写真を推論APIへ送り、認識結果を盤面とプレビューへ表示します。
+async function recognizePhoto(file) {
+    photoButton.disabled = true;
+    photoButton.textContent = '写真を読み込んでいます…';
+    recognitionMessage.style.display = 'block';
+    recognitionMessage.style.color = 'var(--accent)';
+    recognitionMessage.textContent = '写真をPCへ送信して盤面を認識しています。';
+    datasetMessage.style.display = 'none';
+    currentPhoto = null;
+    boardDetected = false;
+    boardEdited = false;
+    updateSubmitButton();
+
+    try {
+        currentPhoto = await preparePhoto(file);
+        const response = await fetch('/api/recognize', {
+            method: 'POST',
+            headers: { 'Content-Type': 'image/jpeg' },
+            body: currentPhoto,
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || '盤面を認識できませんでした');
+
+        boardDetected = result.detected;
+        preview.src = result.preview;
+        previewWrap.style.display = 'block';
+        board = Array.from({ length: 9 }, (_, row) => Array.from({ length: 9 }, (_, column) => {
+            const cell = result.cells[row * 9 + column];
+            return cell.piece || (cell.occupied ? '?' : null);
+        }));
+        boardEdited = false;
+        renderBoard();
+
+        const unknownCount = board.flat().filter((piece) => piece === '?').length;
+        const detectedText = result.detected
+            ? `盤面を検出しました（スコア ${result.grid_score}）。`
+            : '盤面の四隅を検出できませんでした。';
+        recognitionMessage.textContent = `${detectedText} 要確認 ${unknownCount}マス。`;
+        recognitionMessage.style.color = result.detected ? 'var(--accent)' : 'var(--red)';
+        updateSubmitButton(unknownCount);
+    } catch (error) {
+        currentPhoto = null;
+        recognitionMessage.textContent = `認識エラー: ${error.message}`;
+        recognitionMessage.style.color = 'var(--red)';
+    } finally {
+        photoButton.disabled = false;
+        photoButton.textContent = '写真を撮る';
+    }
+}
+
+// 写真選択とアップロードを開始します。
+photoButton.addEventListener('click', () => {
+    photoInput.value = '';
+    photoInput.click();
+});
+photoInput.addEventListener('change', () => {
+    const [file] = photoInput.files;
+    if (file) void recognizePhoto(file);
 });
 
-submitBoardBtn.onclick = async () => {
-  if (!currentPhoto || submitBoardBtn.disabled) return;
-  submittingBoard = true;
-  updateSubmitButton();
-  datasetStatusEl.style.display = 'block';
-  datasetStatusEl.textContent = '写真と修正後の盤面をサーバへ送信しています…';
-  datasetStatusEl.style.color = 'var(--accent)';
-  const form = new FormData();
-  form.append('image', currentPhoto, 'shogi-board.jpg');
-  form.append('board', JSON.stringify(board));
-  form.append('hands', JSON.stringify(hands));
-  form.append('turn', turn);
-  try {
-    const response = await fetch('/api/dataset', { method: 'POST', body: form });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.detail || 'データを保存できませんでした');
-    const clipboardMessage = result.clipboard_copied
-      ? 'SFENをPCのクリップボードにコピーしました。'
-      : 'PCのクリップボードにはコピーできませんでした。';
-    datasetStatusEl.textContent = `写真と盤面を保存しました（全${result.saved_cells}マス）。${clipboardMessage}`;
-    boardDirty = false;
-  } catch (error) {
-    datasetStatusEl.textContent = `送信エラー: ${error.message}`;
-    datasetStatusEl.style.color = 'var(--red)';
-  } finally {
-    submittingBoard = false;
+// 編集後の写真と正解盤面を保存し、SFENはサーバ側でクリップボードへ送ります。
+submitButton.addEventListener('click', async () => {
+    if (submitButton.disabled || !currentPhoto) return;
+    submitting = true;
+    submitButton.textContent = '送信しています…';
     updateSubmitButton();
-  }
-};
+    datasetMessage.style.display = 'block';
+    datasetMessage.style.color = 'var(--accent)';
+    datasetMessage.textContent = '写真と盤面をPCへ保存しています。';
 
-// 初回表示時に盤面と持ち駒の入力欄を準備します。
+    const form = new FormData();
+    form.append('image', currentPhoto, 'shogi-board.jpg');
+    form.append('board', JSON.stringify(board));
+    form.append('hands', JSON.stringify(hands));
+    form.append('turn', turn);
+    try {
+        const response = await fetch('/api/dataset', { method: 'POST', body: form });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || '保存できませんでした');
+        const copied = result.clipboard_copied
+            ? 'SFENをPCのクリップボードにコピーしました。'
+            : 'PCのクリップボードへコピーできませんでした。';
+        datasetMessage.textContent = `写真と盤面を保存しました（${result.saved_cells}マス）。${copied}`;
+        boardEdited = false;
+    } catch (error) {
+        datasetMessage.textContent = `送信エラー: ${error.message}`;
+        datasetMessage.style.color = 'var(--red)';
+    } finally {
+        submitting = false;
+        submitButton.textContent = '盤面を送信';
+        updateSubmitButton();
+    }
+});
+
+// 初期画面に空の盤面と持ち駒欄を描きます。
 renderBoard();
 renderHands();

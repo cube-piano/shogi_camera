@@ -46,6 +46,15 @@ app = FastAPI(title="将棋盤カメラ")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
+@app.middleware("http")
+async def disable_main_page_asset_cache(request: Request, call_next):
+    """画面更新後に古いJS/CSSが残らないよう、main_page資産を毎回再検証します。"""
+    response = await call_next(request)
+    if request.url.path.startswith("/static/main_page/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 def read_uploaded_image(data: bytes) -> np.ndarray:
     if not data:
         raise HTTPException(status_code=400, detail="画像が空です")
