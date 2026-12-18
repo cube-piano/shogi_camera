@@ -2,7 +2,6 @@
 __pycache__/
 .DS_Store
 .vscode
-# dataset/augmented/*
-# dataset/processed_source_fig/*
-# dataset/source_fig/*
-dataset/
+dataset/augmented/*
+dataset/processed_source_fig/*
+dataset/source_fig/*
