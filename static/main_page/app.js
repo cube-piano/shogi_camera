@@ -6,7 +6,7 @@ const photoButton = $('#takePhoto');
 const preview = $('#preview');
 const previewWrap = $('#previewWrap');
 const recognitionMessage = $('#recognition');
-const datasetMessage = $('#datasetStatus');
+const positionMessage = $('#positionStatus');
 const submitButton = $('#submitBoard');
 const sfenOutput = $('#sfen');
 const pickerBackdrop = $('#pickerBackdrop');
@@ -293,7 +293,7 @@ async function recognizePhoto(file) {
     recognitionMessage.style.display = 'block';
     recognitionMessage.style.color = 'var(--accent)';
     recognitionMessage.textContent = '写真をPCへ送信して盤面を認識しています。';
-    datasetMessage.style.display = 'none';
+  positionMessage.style.display = 'none';
     currentPhoto = null;
     boardDetected = false;
     boardEdited = false;
@@ -346,33 +346,31 @@ photoInput.addEventListener('change', () => {
     if (file) void recognizePhoto(file);
 });
 
-// 編集後の写真と正解盤面を保存し、SFENはサーバ側でクリップボードへ送ります。
+// 編集した盤面を送り、サーバ側でSFENを生成してコピーします。
 submitButton.addEventListener('click', async () => {
     if (submitButton.disabled || !currentPhoto) return;
     submitting = true;
     submitButton.textContent = '送信しています…';
     updateSubmitButton();
-    datasetMessage.style.display = 'block';
-    datasetMessage.style.color = 'var(--accent)';
-    datasetMessage.textContent = '写真と盤面をPCへ保存しています。';
-
-    const form = new FormData();
-    form.append('image', currentPhoto, 'shogi-board.jpg');
-    form.append('board', JSON.stringify(board));
-    form.append('hands', JSON.stringify(hands));
-    form.append('turn', turn);
+  positionMessage.style.display = 'block';
+  positionMessage.style.color = 'var(--accent)';
+  positionMessage.textContent = 'SFENを生成しています。';
     try {
-        const response = await fetch('/api/dataset', { method: 'POST', body: form });
+    const response = await fetch('/api/position', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ board, hands, turn }),
+    });
         const result = await response.json();
         if (!response.ok) throw new Error(result.detail || '保存できませんでした');
         const copied = result.clipboard_copied
             ? 'SFENをPCのクリップボードにコピーしました。'
             : 'PCのクリップボードへコピーできませんでした。';
-        datasetMessage.textContent = `写真と盤面を保存しました（${result.saved_cells}マス）。${copied}`;
+    positionMessage.textContent = copied;
         boardEdited = false;
     } catch (error) {
-        datasetMessage.textContent = `送信エラー: ${error.message}`;
-        datasetMessage.style.color = 'var(--red)';
+    positionMessage.textContent = `送信エラー: ${error.message}`;
+    positionMessage.style.color = 'var(--red)';
     } finally {
         submitting = false;
         submitButton.textContent = '盤面を送信';

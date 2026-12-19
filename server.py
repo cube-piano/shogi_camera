@@ -1,15 +1,13 @@
 from __future__ import annotations
 
 import base64
-import json
 import os
 import shutil
 import socket
 import subprocess
 import sys
-import threading
-import uuid
 from pathlib import Path
+from typing import Literal
 
 import cv2
 import numpy as np
@@ -19,21 +17,21 @@ import segno
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
-from recognition import PIECE_LABELS, save_position_cells
 from model import INPUT_SIZE, PIECE_LABELS as BEST_MODEL_LABELS, ShogiPieceCNN
 from vision import center_fallback, find_board_corners, rectify_board
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 INDEX_HTML = STATIC_DIR / "main_page" / "index.html"
-DATA_DIR = BASE_DIR / "data" / "recognition"
-PHOTO_DIR = DATA_DIR / "photos"
-ANNOTATION_FILE = DATA_DIR / "annotations.jsonl"
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
-ANNOTATION_LOCK = threading.Lock()
 HAND_TYPES = {"R", "B", "G", "S", "N", "L", "P"}
 HAND_ORDER = ("R", "B", "G", "S", "N", "L", "P")
+BOARD_PIECES = {"", "K", "R", "B", "G", "S", "N", "L", "P",
+                "k", "r", "b", "g", "s", "n", "l", "p",
+                "+R", "+B", "+S", "+N", "+L", "+P",
+                "+r", "+b", "+s", "+n", "+l", "+p"}
 BEST_MODEL_PATH = BASE_DIR / "model" / "best.pt"
 _BEST_MODEL = None
 _BEST_MODEL_MTIME = 0.0
@@ -46,6 +44,14 @@ app = FastAPI(title="将棋盤カメラ")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
+class PositionRequest(BaseModel):
+    """画面から受け取る盤面、持ち駒、手番の入力形式です。"""
+
+    board: list[list[str | None]]
+    hands: dict[str, dict[str, int]]
+    turn: Literal["b", "w"]
+
+
 @app.middleware("http")
 async def disable_main_page_asset_cache(request: Request, call_next):
     """画面更新後に古いJS/CSSが残らないよう、main_page資産を毎回再検証します。"""
@@ -56,6 +62,7 @@ async def disable_main_page_asset_cache(request: Request, call_next):
 
 
 def read_uploaded_image(data: bytes) -> np.ndarray:
+    """受信した画像を検証し、OpenCVで扱うカラー画像へ変換します。"""
     if not data:
         raise HTTPException(status_code=400, detail="画像が空です")
     if len(data) > MAX_IMAGE_BYTES:
@@ -67,6 +74,7 @@ def read_uploaded_image(data: bytes) -> np.ndarray:
 
 
 def detect_and_rectify(image: np.ndarray) -> tuple[np.ndarray, bool, float]:
+    """盤の四隅を検出し、盤面を正面から見た画像へ補正します。"""
     corners, score = find_board_corners(image)
     if corners is None or score < 1.1:
         return center_fallback(image), False, score
@@ -74,6 +82,7 @@ def detect_and_rectify(image: np.ndarray) -> tuple[np.ndarray, bool, float]:
 
 
 def encode_jpeg(image: np.ndarray, quality: int = 88) -> str:
+    """画面のプレビューに埋め込めるBase64形式のJPEGを返します。"""
     ok, encoded = cv2.imencode(
         ".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, quality])
     if not ok:
@@ -82,6 +91,7 @@ def encode_jpeg(image: np.ndarray, quality: int = 88) -> str:
 
 
 def get_lan_ip() -> str:
+    """PCが通常の通信に使うIPv4アドレスを取得します。"""
     try:
         probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
@@ -94,11 +104,13 @@ def get_lan_ip() -> str:
 
 
 def connection_url(port: int = 8000) -> str:
+    """スマホがPCへ接続するためのURLを組み立てます。"""
     lan_ip = get_lan_ip()
     return f"http://{lan_ip or '127.0.0.1'}:{port}"
 
 
 def position_to_sfen(board: list[list[str | None]], hands: dict[str, dict[str, int]], turn: str) -> str:
+    """盤面、持ち駒、手番をSFEN文字列へ変換します。"""
     ranks = []
     for rank in board:
         encoded = ""
@@ -125,6 +137,7 @@ def position_to_sfen(board: list[list[str | None]], hands: dict[str, dict[str, i
 
 
 def copy_to_host_clipboard(text: str) -> bool:
+    """PCのOSに応じたコマンドで文字列をクリップボードへコピーします。"""
     if sys.platform == "darwin":
         command = ["pbcopy"]
     elif os.name == "nt":
@@ -147,6 +160,7 @@ def copy_to_host_clipboard(text: str) -> bool:
 
 @app.on_event("startup")
 async def show_connection_qr() -> None:
+    """起動時にスマホ接続用のQRコードをターミナルへ表示します。"""
     address = connection_url()
     print("\nスマホを同じWi-Fiに接続し、次のQRコードを読み取ってください。")
     print(f"接続先: {address}")
@@ -155,6 +169,7 @@ async def show_connection_qr() -> None:
 
 @app.get("/")
 async def index() -> FileResponse:
+    """将棋盤の編集画面を配信します。"""
     if not INDEX_HTML.exists():
         raise HTTPException(
             status_code=500, detail="static/index.html が見つかりません")
@@ -240,6 +255,7 @@ def predict_board_with_best_model(board_image: np.ndarray) -> list[dict[str, obj
 
 @app.get("/api/info")
 async def info(request: Request) -> dict[str, str]:
+    """接続先のLANアドレスとURLを返します。"""
     lan_ip = get_lan_ip()
     port = request.url.port or 8000
     return {"lan_ip": lan_ip, "url": f"http://{lan_ip or '127.0.0.1'}:{port}"}
@@ -247,6 +263,7 @@ async def info(request: Request) -> dict[str, str]:
 
 @app.get("/api/qr.svg")
 async def connection_qr(request: Request) -> Response:
+    """接続URLを表すQRコードをSVGとして返します。"""
     address = connection_url(request.url.port or 8000)
     svg = segno.make(address).svg_inline(
         scale=5, border=4, dark="#172019", light="#ffffff")
@@ -255,6 +272,7 @@ async def connection_qr(request: Request) -> Response:
 
 @app.post("/api/recognize")
 async def recognize(request: Request) -> dict[str, object]:
+    """写真を補正し、bestモデルの駒推論結果を画面へ返します。"""
     image = read_uploaded_image(await request.body())
     board, detected, grid_score = detect_and_rectify(image)
     preview = encode_jpeg(board)
@@ -268,83 +286,26 @@ async def recognize(request: Request) -> dict[str, object]:
     }
 
 
-@app.post("/api/dataset")
-async def submit_dataset(request: Request) -> dict[str, object]:
-    """確認済み盤面と写真を保存し、SFENをホストへコピーします。
-
-    このリクエストからモデル学習処理は呼び出しません。
-    """
-    form = await request.form()
-    upload = form.get("image")
-    if upload is None or not hasattr(upload, "read"):
-        raise HTTPException(status_code=400, detail="撮影画像がありません")
-    image = read_uploaded_image(await upload.read())
-    try:
-        board_labels = json.loads(str(form.get("board", "")))
-        hands = json.loads(str(form.get("hands", "{}")))
-        turn = str(form.get("turn", ""))
-    except json.JSONDecodeError as error:
-        raise HTTPException(
-            status_code=400, detail="盤面データの形式が正しくありません") from error
-
-    if (not isinstance(board_labels, list) or len(board_labels) != 9 or
-            any(not isinstance(rank, list) or len(rank) != 9 for rank in board_labels)):
-        raise HTTPException(status_code=400, detail="盤面は9行×9列で送信してください")
-    if turn not in {"b", "w"}:
-        raise HTTPException(status_code=400, detail="手番が正しくありません")
-    for rank in board_labels:
-        for piece in rank:
-            if piece is not None and piece not in PIECE_LABELS:
-                raise HTTPException(status_code=400, detail="盤面に未確認の駒があります")
-    if not isinstance(hands, dict) or any(side not in hands for side in ("b", "w")):
+def validate_position(position: PositionRequest) -> None:
+    """SFENに変換できる盤面と持ち駒かを確認します。"""
+    if len(position.board) != 9 or any(len(rank) != 9 for rank in position.board):
+        raise HTTPException(status_code=400, detail="盤面は9行×9列で指定してください")
+    if any(piece is not None and piece not in BOARD_PIECES
+           for rank in position.board for piece in rank):
+        raise HTTPException(status_code=400, detail="盤面に未確認の駒があります")
+    if set(position.hands) != {"b", "w"}:
         raise HTTPException(status_code=400, detail="持ち駒データが正しくありません")
-    for side in ("b", "w"):
-        if not isinstance(hands[side], dict):
+    for hand in position.hands.values():
+        if any(piece not in HAND_TYPES or count < 0 for piece, count in hand.items()):
             raise HTTPException(status_code=400, detail="持ち駒データが正しくありません")
-        for piece, count in hands[side].items():
-            if piece not in HAND_TYPES or not isinstance(count, int) or count < 0:
-                raise HTTPException(status_code=400, detail="持ち駒データが正しくありません")
 
-    rectified, detected, score = detect_and_rectify(image)
-    if not detected:
-        raise HTTPException(
-            status_code=422,
-            detail="盤の四隅を十分に認識できず、学習データを保存できません。盤全体を撮り直してください。",
-        )
 
-    sample_id = uuid.uuid4().hex
-    PHOTO_DIR.mkdir(parents=True, exist_ok=True)
-    photo_path = PHOTO_DIR / f"{sample_id}.jpg"
-    if not cv2.imwrite(str(photo_path), image, [cv2.IMWRITE_JPEG_QUALITY, 94]):
-        raise HTTPException(status_code=500, detail="撮影画像を保存できませんでした")
-    try:
-        cell_count = save_position_cells(rectified, board_labels, sample_id)
-    except (OSError, ValueError) as error:
-        photo_path.unlink(missing_ok=True)
-        raise HTTPException(
-            status_code=500, detail="学習用のマス画像を保存できませんでした") from error
-
-    annotation = {
-        "id": sample_id,
-        "image": str(photo_path.relative_to(BASE_DIR)),
-        "board": board_labels,
-        "hands": hands,
-        "turn": turn,
-        "grid_score": round(float(score), 3),
-    }
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    with ANNOTATION_LOCK, ANNOTATION_FILE.open("a", encoding="utf-8") as output:
-        output.write(json.dumps(annotation, ensure_ascii=False) + "\n")
-
-    sfen = position_to_sfen(board_labels, hands, turn)
-    clipboard_copied = copy_to_host_clipboard(sfen)
-    return {
-        "saved": True,
-        "dataset_id": sample_id,
-        "saved_cells": cell_count,
-        "sfen": sfen,
-        "clipboard_copied": clipboard_copied,
-    }
+@app.post("/api/position")
+async def submit_position(position: PositionRequest) -> dict[str, object]:
+    """編集済みの盤面をSFENへ変換し、PCのクリップボードへコピーします。"""
+    validate_position(position)
+    sfen = position_to_sfen(position.board, position.hands, position.turn)
+    return {"sfen": sfen, "clipboard_copied": copy_to_host_clipboard(sfen)}
 
 
 if __name__ == "__main__":
