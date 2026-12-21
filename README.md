@@ -82,3 +82,31 @@ python3 augment_dataset.py
 ```sh
 python3 train.py --epochs 30 --checkpoint-every 5
 ```
+
+## ディレクトリ構造
+
+├── dataset
+│   ├── augmented
+│   │   └── データ拡張された写真が入る
+│   ├── labeled_fig
+│   │   └── ラベル付けされた写真が入る
+│   ├── processed_source_fig
+│   │   └── ラベル付けが終わったカラー画像が入る
+│   └── source_fig
+│       └── ラベル付け前のカラー画像が入る
+├── model
+│   └── 学習したモデル(*.pt)が格納される
+├── static
+│   ├── dataset_creation_page  # データセット作成のためのページ
+│   │   ├── app.css
+│   │   ├── app.js
+│   │   └── index.html
+│   └── main_page  # 盤写メインページ
+│       ├── app.css
+│       ├── app.js
+│       └── index.html
+├── model.py  # 駒画像認識モデル
+├── requirements.txt  # ライブラリ一覧
+├── server.py  # 盤写サーバ
+├── train.py  # モデルの学習用スクリプト
+└── vision.py  # 盤面を正方形に切り取るスクリプト
