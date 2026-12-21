@@ -5,7 +5,7 @@
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
         <meta name="theme-color" content="#171a19">
         <title>盤写 — 将棋盤をSFENに</title>
-        <link rel="stylesheet" href="/static/main_page/app.css?v=20261221-1">
+        <link rel="stylesheet" href="/static/main_page/app.css?v=20261221-3">
     </head>
     <body>
         <main>
@@ -34,11 +34,26 @@
                     <div class="preview-wrap" id="previewWrap" hidden>
                         <img id="preview" alt="補正した盤面">
                     </div>
+                    <!-- 補正がずれた場合は、元写真上で四隅を選び直します。 -->
+                    <div class="actions" id="cornerActions" hidden>
+                        <button class="secondary" id="editCorners" type="button">手動で盤面の四隅を指定</button>
+                    </div>
+                    <section class="corner-editor" id="cornerEditor" hidden>
+                        <p class="muted-text" id="cornerHint" role="status"></p>
+                        <div class="corner-image">
+                            <canvas id="cornerCanvas" aria-label="元写真の四隅をクリックして指定"></canvas>
+                        </div>
+                        <div class="actions">
+                            <button class="secondary" id="resetCorners" type="button">リセット</button>
+                            <button class="primary" id="confirmCorners" type="button" disabled>確定</button>
+                            <button class="secondary" id="cancelCorners" type="button">キャンセル</button>
+                        </div>
+                    </section>
                     <div class="recognition muted-text" id="recognition" role="status" hidden></div>
                 </section>
 
                 <!-- 手番、盤面、持ち駒の編集 -->
-                <section class="panel">
+                <section class="panel" id="positionPanel">
                     <div class="panel-head">
                         <h2>盤面を編集</h2>
                         <div id="turn-changer">
@@ -59,17 +74,24 @@
                     <div class="sfen">
                         <label class="muted-text" for="sfen">生成されたSFEN</label>
                         <output id="sfen"></output>
+                        <div class="muted-text" id="uncertainNote" hidden>未確定のマスはSFENでは空きとして扱います。</div>
                     </div>
-                    <div class="actions">
-                        <button class="primary" id="submitBoard" type="button" disabled>盤面を送信</button>
+                    <div class="actions" id="changeActions" hidden>
+                        <button class="primary" id="submitBoard" type="button">変更を送信</button>
                     </div>
-                    <div class="recognition muted-text" id="positionStatus" role="status" hidden></div>
                     <div class="notice muted-text">
-                        <b>SFENの生成</b>　編集した盤面をPCへ送り、SFENをクリップボードへコピーします。
+                        <b>SFENの生成</b>　認識後と変更の送信後に、SFENをPCとこの端末へコピーします。
                     </div>
                 </section>
             </div>
         </main>
+
+        <!-- コピー結果を画面内に表示し、端末側で失敗した場合は再操作できます。 -->
+        <div class="copy-status" id="copyStatus" role="status" hidden>
+            <span id="copyMessage"></span>
+            <button class="secondary" id="copyFallback" type="button" hidden>この端末にSFENをコピー</button>
+            <button class="dismiss" id="dismissCopy" type="button" aria-label="コピー結果を閉じる">×</button>
+        </div>
 
         <!-- 盤上の駒と持ち駒を選択するダイアログ -->
         <div class="dialog-backdrop" id="pickerBackdrop">
@@ -81,6 +103,6 @@
                 <div id="pickerContent"></div>
             </div>
         </div>
-        <script src="/static/main_page/app.js?v=20261221-1" defer></script>
+        <script src="/static/main_page/app.js?v=20261221-4" defer></script>
     </body>
 </html>

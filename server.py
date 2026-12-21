@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import os
 import shutil
 import socket
@@ -116,7 +117,8 @@ def position_to_sfen(board: list[list[str | None]], hands: dict[str, dict[str, i
         encoded = ""
         empty = 0
         for piece in rank:
-            if not piece:
+            # 未確定のマスはSFEN上では空きマスとして数えます。
+            if not piece or piece == "?":
                 empty += 1
                 continue
             if empty:
@@ -275,24 +277,65 @@ async def recognize(request: Request) -> dict[str, object]:
     """写真を補正し、bestモデルの駒推論結果を画面へ返します。"""
     image = read_uploaded_image(await request.body())
     board, detected, grid_score = detect_and_rectify(image)
+    return recognition_result(image, board, detected, grid_score)
+
+
+def recognition_result(
+    image: np.ndarray, board: np.ndarray, detected: bool, grid_score: float | None
+) -> dict[str, object]:
+    """自動・手動補正で共通の画像と駒認識結果を作ります。"""
     preview = encode_jpeg(board)
     return {
         "preview": f"data:image/jpeg;base64,{preview}",
         "detected": detected,
-        "grid_score": round(float(grid_score), 3),
+        "grid_score": round(float(grid_score), 3) if grid_score is not None else None,
         "width": int(image.shape[1]),
         "height": int(image.shape[0]),
-        "cells": predict_board_with_best_model(board),
+        # 自動検出に失敗した仮画像からは駒を推論しません。
+        "cells": predict_board_with_best_model(board) if detected else [],
     }
+
+
+def parse_manual_corners(value: str, image: np.ndarray) -> np.ndarray:
+    """左上、右上、右下、左下の正規化座標を画像の座標へ変換します。"""
+    try:
+        points = np.asarray(json.loads(value), dtype=np.float32)
+    except (ValueError, TypeError) as error:
+        raise HTTPException(status_code=400, detail="四隅の座標が正しくありません。") from error
+    if (points.shape != (4, 2) or not np.isfinite(points).all()
+            or np.any(points < 0) or np.any(points > 1)):
+        raise HTTPException(status_code=400, detail="四隅の座標が正しくありません。")
+
+    height, width = image.shape[:2]
+    points = points * np.array([width - 1, height - 1], dtype=np.float32)
+    edges = np.linalg.norm(np.roll(points, -1, axis=0) - points, axis=1)
+    # 交差や重複があると透視補正できないため、クリックし直してもらいます。
+    if (not cv2.isContourConvex(points.reshape(-1, 1, 2))
+            or cv2.contourArea(points, oriented=True) < max(64, width * height * 0.0001)
+            or np.min(edges) < 4):
+        raise HTTPException(
+            status_code=400,
+            detail="左上から時計回りに、重ならない四隅を指定してください。",
+        )
+    return points.astype(np.float32)
+
+
+@app.post("/api/recognize/manual")
+async def recognize_manual(request: Request, corners: str) -> dict[str, object]:
+    """指定された四隅で写真を正方形に補正し、駒を推論します。"""
+    image = read_uploaded_image(await request.body())
+    points = parse_manual_corners(corners, image)
+    board = rectify_board(image, points)
+    return recognition_result(image, board, True, None)
 
 
 def validate_position(position: PositionRequest) -> None:
     """SFENに変換できる盤面と持ち駒かを確認します。"""
     if len(position.board) != 9 or any(len(rank) != 9 for rank in position.board):
         raise HTTPException(status_code=400, detail="盤面は9行×9列で指定してください")
-    if any(piece is not None and piece not in BOARD_PIECES
+    if any(piece is not None and piece != "?" and piece not in BOARD_PIECES
            for rank in position.board for piece in rank):
-        raise HTTPException(status_code=400, detail="盤面に未確認の駒があります")
+        raise HTTPException(status_code=400, detail="盤面の駒記号が正しくありません")
     if set(position.hands) != {"b", "w"}:
         raise HTTPException(status_code=400, detail="持ち駒データが正しくありません")
     for hand in position.hands.values():

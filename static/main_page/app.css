@@ -16,6 +16,10 @@
     box-sizing: border-box;
 }
 
+[hidden] {
+    display: none !important;
+}
+
 body {
     min-height: 100vh;
     background: radial-gradient(ellipse at 50% -20%, #344039 0, transparent 55%), var(--bg);
@@ -133,6 +137,20 @@ button {
     cursor: wait;
 }
 
+.secondary {
+    padding: 9px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #282f2a;
+    color: var(--text);
+    font-size: 13px;
+}
+
+.secondary:disabled {
+    opacity: .48;
+    cursor: wait;
+}
+
 #turn-changer {
     margin-left: auto;
     text-align: center;
@@ -182,6 +200,65 @@ button {
 
 .recognition.is-error {
     color: var(--red);
+}
+
+/* 元写真は表示幅に合わせて縮小し、クリック位置を正規化します */
+.corner-editor {
+    margin-top: 14px;
+}
+
+.corner-editor .is-error {
+    color: var(--red);
+}
+
+.corner-image {
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #111;
+}
+
+#cornerCanvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    cursor: crosshair;
+    touch-action: manipulation;
+}
+
+/* コピー結果は画面の下部に表示します */
+.copy-status {
+    position: fixed;
+    z-index: 3;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    right: 12px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    left: 12px;
+    width: fit-content;
+    max-width: calc(100% - 24px);
+    margin: auto;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--panel);
+    color: var(--accent);
+    box-shadow: 0 8px 24px #0006;
+    font-size: 13px;
+}
+
+.copy-status.is-error {
+    color: var(--red);
+}
+
+.copy-status .dismiss {
+    padding: 2px 5px;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font-size: 18px;
 }
 
 .notice {
@@ -255,22 +332,9 @@ button {
     transform: translateY(1px);
 }
 
-.promoted {
-    position: absolute;
-    top: 1px;
-    left: 2px;
-    color: #8d351d;
-    font-size: .56em;
-}
-
 /* 後手の駒だけを回転し、盤の罫線はそのまま表示します */
 .square.reverse .piece {
     transform: translateY(1px) rotate(180deg);
-}
-
-.square.reverse .promoted {
-    inset: auto 2px 1px auto;
-    transform: rotate(180deg);
 }
 
 /* 持ち駒の表示と枚数操作 */
