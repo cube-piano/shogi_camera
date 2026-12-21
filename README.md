@@ -85,6 +85,7 @@ python3 train.py --epochs 30 --checkpoint-every 5
 
 ## ディレクトリ構造
 
+```sh
 ├── dataset
 │   ├── augmented
 │   │   └── データ拡張された写真が入る
@@ -110,3 +111,4 @@ python3 train.py --epochs 30 --checkpoint-every 5
 ├── server.py  # 盤写サーバ
 ├── train.py  # モデルの学習用スクリプト
 └── vision.py  # 盤面を正方形に切り取るスクリプト
+```
